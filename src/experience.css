@@ -839,3 +839,25 @@ dialog:not(.structured-dialog) > button.primary {
   font-size: 20px;
   font-weight: 700;
 }
+/* Narrow phones: the Google action moves under the status instead of
+   squeezing "Google Calendar" into several lines. */
+@media (max-width: 380px), (min-width: 600px) and (max-height: 500px) {
+  .sync-card {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+  .sync-actions {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .sync-actions button {
+    width: 100%;
+    max-width: none;
+  }
+}
+@media (min-width: 600px) and (max-height: 500px) {
+  .calendar-group .day.today b {
+    min-width: 22px;
+    height: 22px;
+    font-size: 13px;
+  }
+}

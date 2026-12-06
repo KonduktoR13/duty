@@ -356,22 +356,31 @@ export function createCalendarView(state: CalendarViewState) {
       humanMonth(month.id) +
       '</span></button><button id="next" aria-label="Следующий месяц">›</button></nav>'
     if (calendarMode === 'list') {
-      const rows = [...marksByDate]
+      const currentDay = todayId()
+      const entries = [...marksByDate]
         .filter(([day]) => day.startsWith(month.id + '-'))
         .map(([day, marks]) => [day, marks.filter((mark) => !mark.eventId)] as const)
         .filter(([, marks]) => marks.length)
+      // Keep today visible in the list even without shifts.
+      if (currentDay.startsWith(month.id + '-') && !entries.some(([day]) => day === currentDay))
+        entries.push([currentDay, []])
+      const rows = entries
         .sort(([a], [b]) => a.localeCompare(b))
         .map(
           ([day, marks]) =>
             '<button class="agenda-row' +
-            (day === todayId() ? ' today" aria-current="date' : '') +
+            (day === currentDay ? ' today" aria-current="date' : '') +
             '" data-agenda-day="' +
             day +
             '"><b>' +
             date(day) +
-            (day === todayId() ? ' <em class="today-chip">Сегодня</em>' : '') +
+            (day === currentDay ? ' <em class="today-chip">Сегодня</em>' : '') +
             '</b><span>' +
-            marks.map((mark) => esc(markDescription(mark))).join('<br>') +
+            (marks.length
+              ? marks.map((mark) => esc(markDescription(mark))).join('<br>')
+              : carriedFrom(day, marksByDate)
+                ? 'Продолжение смены с предыдущего дня до 08:00'
+                : 'Смен по графику нет') +
             '</span></button>',
         )
         .join('')

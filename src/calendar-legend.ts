@@ -15,6 +15,8 @@ const scheduleEntries = [
   { label: 'P / P-et · отпуск', tones: ['leave-vacation'] },
   { label: 'LHPu · отпуск по уходу за ребёнком из PDF', tones: ['leave-childcare'] },
   { label: 'Прочий код PDF', tones: ['other-code'] },
+  { label: 'Полоска слева · утро после смены, начатой накануне (до 08:00)', tones: ['carry-over carry-duty', 'carry-over carry-day'] },
+  { label: 'Сегодня · номер дня в кружке', tones: ['today'] },
 ]
 const personalEntries = [
   { kind: 'extra', label: 'Дополнительный выход', tones: ['duty-24', 'day-schedule'] },
@@ -46,8 +48,10 @@ export function bindCalendarLegend(monthOnly: boolean, save: (monthOnly: boolean
   const days = [...document.querySelectorAll<HTMLElement>('#calendar-track [data-day]')]
   const monthSchedule = scheduleEntries.map(({ label, tones }) => fullEntry({
     label,
+    // A tone may combine classes (for example "carry-over carry-duty").
     tones: tones.filter(tone => days.some(day =>
-      day.classList.contains(tone) && !day.classList.contains('personal-day-color'),
+      tone.split(' ').every(name => day.classList.contains(name)) &&
+      (tone === 'today' || !day.classList.contains('personal-day-color')),
     )),
   }))
 

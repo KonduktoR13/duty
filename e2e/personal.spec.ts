@@ -29,8 +29,8 @@ test("personal note works without PDF, survives offline reload and keeps form st
   await expect(page.locator("#shift-details")).not.toBeVisible();
   await page.locator("#legend-toggle").click();
   const legend = page.locator("#calendar-legend");
-  await expect(legend.locator(".legend-row > span:last-child")).toHaveText(["Своя запись · выбранный цвет"]);
-  await expect(legend.locator(".legend-swatch")).toHaveClass(/color-green/);
+  await expect(legend.locator(".legend-row > span:last-child")).toHaveText(["Сегодня · номер дня в кружке", "Своя запись · выбранный цвет"]);
+  await expect(legend.locator(".legend-swatch.personal-day-color")).toHaveClass(/color-green/);
   await expect(legend.locator(".legend-marker.color-green")).toHaveText("●");
   await page.locator('[data-section="analysis"]').click();
   await expect(page.locator(".personal-summary")).toContainText("4,5 ч");

@@ -279,7 +279,7 @@ export function analysisView(
       " valveaeg отдельно</span>"
     : personalIntervals
       ? "<span>По личному плану с вашими изменениями</span>"
-      : "<span>Рабочее время по графику</span>";
+      : "<span>По графику, с 1-го по последний день месяца</span>";
   const tentative = analysis.tentativeHours
     ? '<p class="analysis-tentative">Возможные выходы # не включены: ' +
       formatAnalysisHours(analysis.tentativeHours) +
