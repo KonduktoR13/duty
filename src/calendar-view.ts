@@ -44,8 +44,17 @@ export function createCalendarView(state: CalendarViewState) {
     return value.getDate() === new Date(value.getFullYear(), value.getMonth() + 1, 0).getDate()
   }
 
-  function markDescription(mark: CalendarMark, compact = false) {
+  // inCard: the day card already shows the date and the code in bold, so the
+  // description omits the start day and the repeated "код …".
+  function markDescription(mark: CalendarMark, compact = false, inCard = false) {
     if (mark.description) return mark.description
+    if (inCard && isWorkMark(mark) && !isMonthBoundaryPart(mark)) {
+      const time = timeLabel({ date: mark.date, hours: mark.hours, code: mark.raw }, true)
+      if (mark.kind === 'home') return `Домашнее дежурство (koduvalve) · ${hoursText(mark.hours)}`
+      if (mark.hours === 24) return `Суточная смена · ${time}`
+      if (mark.hours === 12) return 'Дневной график · 12 ч на месте 08:00–20:00'
+      return `${hoursText(mark.hours)} · ${time}`
+    }
     if (mark.kind === 'leave') return mark.raw === 'LHPu' ? 'Отпуск по уходу за ребёнком' : mark.raw === 'P-et' ? 'Дополнительный отпуск · eriteenistuja lisapuhkus' : 'Отпуск'
     if (mark.kind === 'tentative')
       return compact
@@ -170,6 +179,17 @@ export function createCalendarView(state: CalendarViewState) {
     return `${date(dateKey)}: ${marks.map((mark) => markDescription(mark)).join('; ')}`
   }
 
+  // A PDF shift that ends after midnight (24 h from 08:00) continues into the
+  // next calendar day; that day gets a thin strip in the shift colour.
+  function carriedFrom(dateKey: string, marksByDate: Map<string, CalendarMark[]>) {
+    const previous = new Date(dateKey + 'T12:00:00')
+    previous.setDate(previous.getDate() - 1)
+    const key = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, '0')}-${String(previous.getDate()).padStart(2, '0')}`
+    return (marksByDate.get(key) || []).find(
+      (mark): mark is WorkMark => !mark.eventId && mark.kind === 'hours' && 8 + mark.hours > 24,
+    )
+  }
+
   function calendarPage(
     month: MonthRecord,
     marksByDate: Map<string, CalendarMark[]>,
@@ -185,17 +205,22 @@ export function createCalendarView(state: CalendarViewState) {
     for (let day = 1; day <= totalDays; day++) {
       const dateKey = month.id + '-' + String(day).padStart(2, '0')
       const marks = marksByDate.get(dateKey) || []
+      const carry = carriedFrom(dateKey, marksByDate)
+      const carryClass = carry ? ' carry-over carry-' + (carry.hours === 24 ? 'duty' : 'day') : ''
+      const carryLabel = carry ? '; продолжение смены с предыдущего дня до 08:00' : ''
+      const todayLabel = dateKey === currentDay ? 'Сегодня, ' : ''
       if (!marks.length) {
         cells.push(
           '<button class="day day-empty ' +
             (selectedDate === dateKey ? 'selected ' : '') +
             (dateKey === currentDay ? 'today' : '') +
+            carryClass +
             '" data-day="' +
             dateKey +
             '"' +
             (dateKey === currentDay ? ' aria-current="date"' : '') +
             ' aria-label="' +
-            esc(`${date(dateKey)}: нет ваших смен`) +
+            esc(`${todayLabel}${date(dateKey)}: нет ваших смен${carryLabel}`) +
             '"><b>' +
             day +
             '</b></button>',
@@ -220,6 +245,7 @@ export function createCalendarView(state: CalendarViewState) {
         dayTone(marks),
         selectedDate === dateKey ? 'selected' : '',
         dateKey === currentDay ? 'today' : '',
+        carryClass.trim(),
       ]
         .filter(Boolean)
         .join(' ')
@@ -231,7 +257,7 @@ export function createCalendarView(state: CalendarViewState) {
           '"' +
           (dateKey === currentDay ? ' aria-current="date"' : '') +
           ' aria-label="' +
-          esc(dayAria(dateKey, marks)) +
+          esc(todayLabel + dayAria(dateKey, marks) + carryLabel) +
           '"><b>' +
           day +
           '</b>' +
@@ -288,7 +314,7 @@ export function createCalendarView(state: CalendarViewState) {
           '"><i></i><div><b>' +
           esc(displayCode(mark)) +
           '</b><span>' +
-          esc(markDescription(mark)) +
+          esc(markDescription(mark, false, true)) +
           '</span></div></div>',
       )
       .join('')
@@ -337,10 +363,13 @@ export function createCalendarView(state: CalendarViewState) {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(
           ([day, marks]) =>
-            '<button class="agenda-row" data-agenda-day="' +
+            '<button class="agenda-row' +
+            (day === todayId() ? ' today" aria-current="date' : '') +
+            '" data-agenda-day="' +
             day +
             '"><b>' +
             date(day) +
+            (day === todayId() ? ' <em class="today-chip">Сегодня</em>' : '') +
             '</b><span>' +
             marks.map((mark) => esc(markDescription(mark))).join('<br>') +
             '</span></button>',

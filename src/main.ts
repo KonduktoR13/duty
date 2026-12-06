@@ -1,7 +1,21 @@
-import { cancellationStatus, shiftLabel } from "./cancellation-view";
-import { activeCancellations, cancellationMatches, cancelled, newCancellation, reconcileCancellations, sameShift, shiftTargets, targetDate } from "./shift-cancellations";
-import { updateHistoryView } from "./update-history";
-import { bindCalendarLegend } from "./calendar-legend";
+import {
+  shiftLabel,
+} from "./cancellation-view";
+import {
+  activeCancellations,
+  cancellationMatches,
+  cancelled,
+  newCancellation,
+  sameShift,
+  shiftTargets,
+  targetDate,
+} from "./shift-cancellations";
+import {
+  updateHistoryView,
+} from "./update-history";
+import {
+  bindCalendarLegend,
+} from "./calendar-legend";
 import {
   defaultPersonalSettings,
   type PersonalEvent,
@@ -10,15 +24,9 @@ import {
 } from "./personal-types";
 import {
   personalPlan,
-  personalForecast,
   desiredPersonalDrafts,
   personalCalendarMarks,
-  todayTallinn,
   wall,
-  shiftMonth,
-  isWork,
-  eventTouches,
-  isAbsence,
 } from "./personal";
 import {
   openEventEditor,
@@ -33,11 +41,31 @@ import {
   forecastView,
   openForecastDetails,
 } from "./personal-view";
-import { registerSW } from "virtual:pwa-register";
-import { storage } from "./db";
+import {
+  registerSW,
+} from "virtual:pwa-register";
+import {
+  beginMonthSync,
+  initGoogleFlow,
+  removeSyncRecords,
+  showGoogleSettings,
+} from "./google-flow";
+import {
+  clearPendingImport,
+  hasPendingImport,
+  initImportFlow,
+  onFile,
+} from "./import-flow";
+import {
+  storage,
+} from "./db";
 const parsePdf = async (file: File) =>
   (await import("./parser")).parsePdf(file);
-import { nextWork, intervalTime, tallinnWallTime } from "./intervals";
+import {
+  nextWork,
+  intervalTime,
+  tallinnWallTime,
+} from "./intervals";
 import {
   esc,
   icon,
@@ -46,60 +74,50 @@ import {
   localError,
   run,
   dialogBusy,
+  countLabel,
+  download,
 } from "./ui";
 import {
   allMarksForDelta,
   candidateForMonth,
   candidatesForMonth,
-  isWorkMark,
   knownDeltaNumbers,
 } from "./roster";
 import {
-  applyCalendarSync,
-  auditCalendarSync,
   buildCalendarDrafts,
   calendarSyncId,
   planCalendarSync,
   syncForAccount,
-  syncSummary,
-  type RemoteAudit,
 } from "./calendar-sync";
 import {
-  calendarRemindersLabel,
   normalizeCalendarReminders,
-  reminderOffsetLabel,
-  reminderSignature,
 } from "./calendar-reminders";
 import {
   clearGoogleAccessToken,
-  deterministicGoogleEventId,
-  discoverDutyAccounts,
-  getGoogleAccountEmail,
-  GoogleApiError,
-  GoogleAuthError,
-  googleCalendarGateway,
-  hasLiveGoogleToken,
-  patchGoogleEventReminders,
-  prepareGoogleIdentityServices,
-  requestGoogleToken,
-  revokeGoogleAccess,
   setGoogleLoginHint,
 } from "./google-calendar";
 import {
   createGoogleAccountProfileId,
-  googleEmailKey,
-  resolveGoogleEmailProfile,
 } from "./google-account";
-import { humanMonth } from "./schedule";
-import { analysisView } from "./analysis-view";
-import type { EmployeeWorkloadSort } from "./employee-workload";
+import {
+  humanMonth,
+} from "./schedule";
+import {
+  analysisView,
+} from "./analysis-view";
+import type {
+  EmployeeWorkloadSort,
+} from "./employee-workload";
 import {
   DEFAULT_SALARY_SETTINGS,
   normalizeSalarySettings,
 } from "./salary-calculation";
-import { importReview } from "./import-review";
-import { documentsView } from "./documents-view";
-import { createCalendarView } from "./calendar-view";
+import {
+  documentsView,
+} from "./documents-view";
+import {
+  createCalendarView,
+} from "./calendar-view";
 import {
   settingsView,
   deltaPickerView,
@@ -107,13 +125,10 @@ import {
 } from "./settings-view";
 import type {
   CalendarMonthSync,
-  CalendarReminderSettings,
-  Candidate,
   DayMark,
   CalendarMark,
   GoogleIntegrationSettings,
   MonthRecord,
-  ParsedSchedule,
   SalarySettings,
 } from "./types";
 import "./style.css";
@@ -259,9 +274,8 @@ let currentDelta = "";
 let selectedDate: string | null = null;
 type AppSection = "calendar" | "analysis" | "documents";
 let section: AppSection = "calendar";
-let pending: { file: File; parsed: ParsedSchedule } | null = null;
 function close() {
-  pending = null;
+  clearPendingImport();
   closeDialog();
 }
 let applyUpdate: ((reloadPage?: boolean) => Promise<void>) | undefined;
@@ -551,12 +565,8 @@ function render() {
           )
         : !months.length && !personalEvents.length
           ? welcome()
-          : (currentDelta === personalSettings.owner &&
-            activeAbsence(payrollContext())
-              ? activeAbsenceCard(payrollContext())
-              : hero(upcomingDay())) +
-            legacyNotice() +
-            monthView(current);
+          : (renderedHero = heroHtml()) + legacyNotice() + monthView(current);
+  renderedDay = todayId();
   const sectionCopy: Record<AppSection, { title: string; subtitle: string }> = {
     calendar: { title: "Мои смены", subtitle: "Только на этом устройстве" },
     analysis: { title: "Анализ месяца", subtitle: "Часы, нагрузка и отдых" },
@@ -701,7 +711,11 @@ function hero(upcoming: ReturnType<typeof upcomingDay>) {
     return '<section class="hero hero-empty"><div class="hero-copy"><p>Следующая смена</p><h2>Нет будущих смен</h2><span>Добавьте следующий PDF в разделе «Графики».</span></div></section>';
   const first = upcoming.intervals[0];
   const label = upcoming.intervals
-    .map((item) => hoursText(item.hours))
+    .map((item) =>
+      item.incomplete
+        ? String(item.hours).replace(".", ",") + "+ ч"
+        : hoursText(item.hours),
+    )
     .join(" + ");
   const description = upcoming.intervals
     .map((item) => intervalTime(item) + (item.kind === "home" ? " · дома" : ""))
@@ -782,51 +796,6 @@ function currentCalendarReminders() {
   return normalizeCalendarReminders(googleSettings.calendarReminders);
 }
 
-async function activateGoogleAccount(explicitSwitch: boolean) {
-  const accountEmail = await getGoogleAccountEmail();
-  const discovery = await discoverDutyAccounts();
-  const previous = googleSettings.accountProfileId;
-  const accountProfileId =
-    resolveGoogleEmailProfile(
-      accountEmail,
-      googleSettings,
-      explicitSwitch,
-      discovery,
-      calendarSyncs,
-    ) || createGoogleAccountProfileId();
-  const accountProfiles = {
-    ...(googleSettings.accountProfiles || {}),
-    [googleEmailKey(accountEmail)]: accountProfileId,
-  };
-  googleSettings = {
-    ...googleSettings,
-    enabled: true,
-    connectedAt: googleSettings.connectedAt || Date.now(),
-    accountProfileId,
-    accountEmail,
-    accountProfiles,
-  };
-  await storage.set("googleIntegration", googleSettings);
-  setGoogleLoginHint(accountEmail);
-  return previous !== accountProfileId;
-}
-
-async function rememberGoogleSync(timestamp: number) {
-  const accountProfileId = googleSettings.accountProfileId;
-  googleSettings = {
-    ...googleSettings,
-    enabled: true,
-    lastSyncAt: timestamp,
-    lastSyncByAccount: accountProfileId
-      ? {
-          ...(googleSettings.lastSyncByAccount || {}),
-          [accountProfileId]: timestamp,
-        }
-      : googleSettings.lastSyncByAccount,
-  };
-  await storage.set("googleIntegration", googleSettings);
-}
-
 function desiredFor(month: string, deltaNumber = currentDelta) {
   const old = buildCalendarDrafts(
     month,
@@ -878,10 +847,44 @@ function calendarSyncCard(month: MonthRecord) {
     : "Добавить смены";
   const details = sync?.syncedAt
     ? `D-номер ${currentDelta} · ${new Date(sync.syncedAt).toLocaleString("ru-RU")}`
-    : `${desired.length} подтверждённых событий · основной календарь`;
+    : `${countLabel(desired.length, ["подтверждённое событие", "подтверждённых события", "подтверждённых событий"])} · основной календарь`;
   const disabled =
     (!candidateAvailable && !sync?.syncedAt && !desired.length) ||
     !navigator.onLine;
+  // The full card is shown only when something needs attention: unsent
+  // changes, an error or a fresh import. Otherwise a compact ✓/G row remains.
+  const needsAttention =
+    highlightSyncOffer ||
+    tone === "changed" ||
+    tone === "auth" ||
+    (tone === "error" && navigator.onLine) ||
+    (!sync?.syncedAt && googleSettings.enabled && desired.length > 0);
+  if (!needsAttention) {
+    const synced = tone === "synced";
+    const text = synced
+      ? "Google Calendar · синхронизирован"
+      : !navigator.onLine
+        ? "Google Calendar · офлайн"
+        : desired.length
+          ? "Google Calendar · " +
+            countLabel(desired.length, ["событие", "события", "событий"])
+          : "Google Calendar · нет событий для отправки";
+    return (
+      '<button class="sync-compact ' +
+      tone +
+      '" id="sync-month"' +
+      (disabled ? " disabled" : "") +
+      ' title="' +
+      esc(details) +
+      '" aria-label="' +
+      esc(text + ". " + details) +
+      '"><i aria-hidden="true">' +
+      (synced ? "✓" : "G") +
+      "</i><span>" +
+      esc(text) +
+      "</span></button>"
+    );
+  }
   return (
     '<aside class="sync-card ' +
     tone +
@@ -991,11 +994,7 @@ function bind() {
     selectedDate = null;
     render();
   });
-  document.querySelector("#hero-day")?.addEventListener("click", (event) => {
-    selectedDate = (event.currentTarget as HTMLElement).dataset.targetDate!;
-    selected = selectedDate.slice(0, 7);
-    render();
-  });
+  bindHero();
   document.querySelector("#grid-mode")?.addEventListener("click", () => {
     calendarMode = "grid";
     render();
@@ -1104,7 +1103,7 @@ function bind() {
         (event.key === "Enter" || event.key === " ") &&
         !(
           event.target instanceof Element &&
-          event.target.closest("[data-delete-month]")
+          event.target.closest("[data-delete-month],[data-download-pdf]")
         )
       ) {
         event.preventDefault();
@@ -1112,6 +1111,13 @@ function bind() {
       }
     };
   });
+  document.querySelectorAll<HTMLButtonElement>("[data-download-pdf]").forEach(
+    (button) =>
+      (button.onclick = (event) => {
+        event.stopPropagation();
+        run(() => downloadPdf(button.dataset.downloadPdf!));
+      }),
+  );
   document.querySelectorAll<HTMLButtonElement>("[data-delete-month]").forEach(
     (button) =>
       (button.onclick = async (event) => {
@@ -1153,6 +1159,14 @@ function bind() {
     .querySelector("#detail-close")
     ?.addEventListener("click", closeDayDetails, { once: true });
   enableCalendarSwipe();
+}
+
+function bindHero() {
+  document.querySelector("#hero-day")?.addEventListener("click", (event) => {
+    selectedDate = (event.currentTarget as HTMLElement).dataset.targetDate!;
+    selected = selectedDate.slice(0, 7);
+    render();
+  });
 }
 
 function selectDay(value: string) {
@@ -1392,579 +1406,6 @@ function enableCalendarSwipe() {
   calendar.addEventListener("pointercancel", finish);
 }
 
-async function onFile(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0];
-  if (!file) return;
-  try {
-    open(
-      '<div class="busy"><div class="spinner"></div><h2>Анализируем PDF</h2><p>Файл не покидает ваше устройство.</p></div>',
-    );
-    const parsed = await parsePdf(file);
-    pending = { file, parsed };
-    await chooseDelta(parsed);
-  } catch (error) {
-    open(
-      "<h2>Не удалось прочитать график</h2><p>" +
-        esc(error instanceof Error ? error.message : "Неизвестная ошибка") +
-        '</p><button class="primary" autofocus>Закрыть</button>',
-    );
-    document.querySelector<HTMLButtonElement>("dialog button")!.onclick = close;
-  } finally {
-    (event.target as HTMLInputElement).value = "";
-  }
-}
-
-async function chooseDelta(parsed: ParsedSchedule) {
-  const preferred =
-    currentDelta || (await storage.setting<string>("deltaNumber"));
-  const automatic =
-    preferred &&
-    parsed.candidates.find((candidate) => candidate.number === preferred);
-  if (automatic && !parsed.warnings.length) {
-    await reviewPick(automatic);
-    return;
-  }
-  const choices = parsed.candidates
-    .map((candidate) => {
-      const workCount = candidate.marks.filter(isWorkMark).length;
-      const tentativeCount = candidate.marks.filter(
-        (mark) => mark.kind === "tentative",
-      ).length;
-      return (
-        '<button data-delta="' +
-        candidate.number +
-        '" class="choice ' +
-        (candidate.number === preferred ? "recommended" : "") +
-        '"><b>' +
-        candidate.number +
-        "</b><span>" +
-        workCount +
-        " подтверждённых рабочих отметок" +
-        (tentativeCount ? " · возможных " + tentativeCount : "") +
-        (candidate.leaveDates.length
-          ? " · отпуск " + candidate.leaveDates.length + " дн."
-          : "") +
-        (candidate.number === preferred ? " · использовали раньше" : "") +
-        "</span></button>"
-      );
-    })
-    .join("");
-  open(
-    "<h2>Чей это график?</h2><p>" +
-      humanMonth(parsed.month) +
-      " · найдены номера из PDF. " +
-      parsed.warnings.join(" ") +
-      '</p><div class="choices">' +
-      choices +
-      '</div><button class="primary" id="cancel">Отмена</button>',
-  );
-  document
-    .querySelectorAll<HTMLButtonElement>("[data-delta]")
-    .forEach(
-      (button) =>
-        (button.onclick = () =>
-          run(() =>
-            reviewPick(
-              parsed.candidates.find(
-                (candidate) => candidate.number === button.dataset.delta,
-              )!,
-            ),
-          )),
-    );
-  document.querySelector("#cancel")!.addEventListener("click", close);
-}
-
-function cancellationImportReview(candidate: Candidate) {
-  if (!pending) return "";
-  const id = pending.parsed.month;
-  const projected = [...months.filter(m => m.id !== id), {
-    ...blankMonth(id), marks: candidate.marks, shifts: candidate.shifts,
-    candidates: pending.parsed.candidates, rosterComplete: true, deltaNumber: candidate.number,
-  }];
-  const next = reconcileCancellations(projected, personalEvents);
-  const rows = next.filter(e => e.kind === "cancel").flatMap(e => {
-    const before = personalEvents.find(p => p.id === e.id)!;
-    const t = e.cancellation!.target;
-    const targets = shiftTargets(projected, e.owner, personalEvents);
-    const relevant = e.start.startsWith(id) || e.cancellation?.state !== before.cancellation?.state;
-    if (!relevant) return [];
-    return [`<li><b>${esc(e.owner)} · ${esc(e.start)}</b><span>${esc(shiftLabel(t))} — ${esc(cancellationStatus(e, targets, projected))}${e.cancellation!.state === "changed" ? ". Проверьте новую смену после импорта." : ""}</span></li>`];
-  });
-  return rows.length ? `<aside class="sync-warning"><b>Ваши отмены после импорта</b><ul class="import-diff">${rows.join("")}</ul><span>Изменённая или вновь появившаяся смена действует по новому PDF. При необходимости отмените её отдельно. Google изменится только после синхронизации.</span></aside>` : "";
-}
-async function reviewPick(candidate: Candidate) {
-  if (!pending) return;
-  const old = months.find((month) => month.id === pending!.parsed.month);
-  const hash = await digest(pending.file);
-  if (old?.hash === hash && currentDelta === candidate.number) {
-    open(
-      '<h2>Этот график уже сохранён</h2><p>Файл совпадает с загруженным. Изменений нет.</p><button class="primary" id="close">Готово</button>',
-    );
-    pending = null;
-    document.querySelector("#close")?.addEventListener("click", close);
-    return;
-  }
-  open(
-    "<h2>" +
-      (old ? "Заменить график?" : "Сохранить график?") +
-      "</h2><p>" +
-      humanMonth(pending.parsed.month) +
-      "</p>" +
-      importReview(candidate, old) +
-      cancellationImportReview(candidate) +
-      (personalEvents.some((e) => e.start.slice(0, 7) === pending!.parsed.month)
-        ? '<aside class="sync-warning"><b>Ваши записи сохранятся</b><span>Если выход появился в PDF, откройте его запись и свяжите совпавшую смену. Пересекающееся время не суммируется.</span></aside>'
-        : "") +
-      '<button class="primary" id="confirm-import">Сохранить график</button><button id="cancel">Отмена</button>',
-  );
-  document.querySelector("#cancel")?.addEventListener("click", () => {
-    pending = null;
-    close();
-  });
-  document
-    .querySelector<HTMLButtonElement>("#confirm-import")
-    ?.addEventListener("click", (event) => {
-      (event.currentTarget as HTMLButtonElement).disabled = true;
-      run(() => savePick(candidate));
-    });
-}
-
-async function savePick(candidate: Candidate, deltaChangeConfirmed = false) {
-  if (!pending) return;
-  if (
-    !deltaChangeConfirmed &&
-    currentDelta &&
-    candidate.number !== currentDelta
-  ) {
-    const oldSyncs = currentAccountSyncs().filter(
-      (sync) =>
-        sync.deltaNumber === currentDelta && Object.keys(sync.events).length,
-    );
-    if (oldSyncs.length) {
-      const oldDelta = currentDelta;
-      const count = oldSyncs.reduce(
-        (sum, sync) => sum + Object.keys(sync.events).length,
-        0,
-      );
-      open(
-        "<h2>Импорт меняет D-номер</h2><p>Вы выбрали " +
-          esc(candidate.number) +
-          ", а для " +
-          esc(oldDelta) +
-          " в Google отслеживается событий: " +
-          count +
-          '. Номера не будут смешаны.</p><button class="primary" id="keep-import">Импортировать, события ' +
-          esc(oldDelta) +
-          ' оставить</button><button class="danger" id="remove-import">Сначала удалить события ' +
-          esc(oldDelta) +
-          '</button><button id="cancel">Отмена</button>',
-      );
-      document.querySelector("#cancel")?.addEventListener("click", close);
-      document
-        .querySelector("#keep-import")
-        ?.addEventListener("click", () => void savePick(candidate, true));
-      document
-        .querySelector("#remove-import")
-        ?.addEventListener(
-          "click",
-          () =>
-            void removeSyncRecords(oldSyncs, () => savePick(candidate, true)),
-        );
-      return;
-    }
-  }
-  const old = months.find((month) => month.id === pending!.parsed.month);
-  const hadSync = Boolean(
-    syncFor(pending.parsed.month, candidate.number)?.syncedAt,
-  );
-  const hash = await digest(pending.file);
-  const record: MonthRecord = {
-    id: pending.parsed.month,
-    fileName: pending.file.name,
-    importedAt: Date.now(),
-    hash,
-    marks: candidate.marks,
-    candidates: pending.parsed.candidates,
-    rosterComplete: true,
-    shifts: candidate.shifts,
-    leaveDates: candidate.leaveDates,
-    leaveCodes: candidate.leaveCodes,
-    deltaNumber: candidate.number,
-    status: old && old.hash !== hash ? "changed" : "local",
-    calendar: { dirty: true },
-  };
-  await storage.saveImport(record, pending.file);
-  void navigator.storage?.persist?.().catch(() => false);
-  currentDelta = candidate.number;
-  close();
-  pending = null;
-  selected = record.id;
-  selectedDate = null;
-  if (!old) highlightSyncOffer = true;
-  await refresh();
-  if (hadSync) showImportedSyncChanges(record.id);
-}
-
-async function digest(file: File) {
-  const value = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-  return [...new Uint8Array(value)]
-    .map((item) => item.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function syncErrorKind(error: unknown): "auth" | "offline" | "api" {
-  if (error instanceof GoogleAuthError) return "auth";
-  if (!navigator.onLine || error instanceof TypeError) return "offline";
-  return "api";
-}
-
-async function rememberSyncError(
-  month: string,
-  error: unknown,
-  deltaNumber = currentDelta,
-) {
-  const previous =
-    (await storage.sync(
-      calendarSyncId(month, deltaNumber, googleSettings.accountProfileId),
-    )) || syncFor(month, deltaNumber);
-  const record: CalendarMonthSync = previous
-    ? { ...previous, lastError: syncErrorKind(error) }
-    : {
-        id: calendarSyncId(month, deltaNumber, googleSettings.accountProfileId),
-        month,
-        deltaNumber,
-        accountProfileId: googleSettings.accountProfileId,
-        events: {},
-        lastError: syncErrorKind(error),
-      };
-  await storage.putSync(record);
-  calendarSyncs = [
-    ...calendarSyncs.filter((item) => item.id !== record.id),
-    record,
-  ];
-}
-
-function googleErrorText(error: unknown) {
-  if (error instanceof GoogleAuthError) return error.message;
-  if (!navigator.onLine || error instanceof TypeError)
-    return "Нет подключения к интернету. Локальный календарь продолжает работать.";
-  if (error instanceof GoogleApiError && error.status === 412)
-    return "Событие изменилось в Google Calendar во время подтверждения. Запустите проверку ещё раз.";
-  return error instanceof Error
-    ? error.message
-    : "Не удалось выполнить операцию Google Calendar.";
-}
-
-async function handleGoogleError(
-  month: string,
-  error: unknown,
-  deltaNumber = currentDelta,
-) {
-  await rememberSyncError(month, error, deltaNumber);
-  render();
-  open(
-    "<h2>Google Calendar</h2><p>" +
-      esc(googleErrorText(error)) +
-      '</p><button class="primary" id="close">Понятно</button>',
-  );
-  document.querySelector("#close")?.addEventListener("click", close);
-}
-
-async function withGoogleAuthorization(
-  month: string,
-  action: () => Promise<void>,
-  errorDelta = currentDelta,
-) {
-  const expectedAccountProfileId = googleSettings.accountProfileId;
-  if (!navigator.onLine) {
-    await handleGoogleError(month, new TypeError("offline"), errorDelta);
-    return;
-  }
-  if (hasLiveGoogleToken()) {
-    try {
-      await action();
-    } catch (error) {
-      await handleGoogleError(month, error, errorDelta);
-    }
-    return;
-  }
-  try {
-    open(
-      '<div class="busy"><div class="spinner"></div><h2>Готовим вход через Google</h2><p>PDF и весь график остаются на устройстве.</p></div>',
-    );
-    await prepareGoogleIdentityServices();
-    open(
-      '<h2>Google Calendar</h2><p>Google получит только события, которые вы подтвердите для основного календаря. Токен доступа хранится только в памяти до окончания сеанса.</p><button class="primary" id="google-continue">Продолжить с Google</button><button id="cancel">Отмена</button>',
-    );
-    document.querySelector("#cancel")?.addEventListener("click", close);
-    document
-      .querySelector<HTMLButtonElement>("#google-continue")
-      ?.addEventListener("click", async (event) => {
-        const button = event.currentTarget as HTMLButtonElement;
-        button.disabled = true;
-        try {
-          await requestGoogleToken("");
-          const changedAccount = await activateGoogleAccount(false);
-          if (expectedAccountProfileId && changedAccount)
-            throw new GoogleAuthError(
-              "Google-аккаунт изменился. Повторите операцию для пересчитанного состояния.",
-            );
-          await action();
-        } catch (error) {
-          await handleGoogleError(month, error, errorDelta);
-        }
-      });
-  } catch (error) {
-    await handleGoogleError(month, error, errorDelta);
-  }
-}
-
-async function installationId() {
-  const saved = await storage.setting<string>("installationId");
-  if (saved) return saved;
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const value = [...bytes]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-  await storage.set("installationId", value);
-  return value;
-}
-
-function previewRows(month: string, plan: ReturnType<typeof planCalendarSync>) {
-  const row = (sign: string, title: string, detail: string, tone: string) =>
-    '<li class="' +
-    tone +
-    '"><b>' +
-    sign +
-    "</b><span>" +
-    esc(title) +
-    "<small>" +
-    esc(detail) +
-    "</small></span></li>";
-  const eventText = (draft: ReturnType<typeof desiredFor>[number]) => {
-    const start = draft.start.dateTime.slice(11, 16);
-    const end = draft.end.dateTime.slice(11, 16);
-    const nextDay =
-      draft.start.dateTime.slice(0, 10) !== draft.end.dateTime.slice(0, 10);
-    return `${draft.summary} · ${start}–${end}${nextDay ? " следующего дня" : ""}`;
-  };
-  return [
-    ...plan.added.map((draft) =>
-      row("+", date(draft.date), eventText(draft), "added"),
-    ),
-    ...plan.changed.map((change) =>
-      row(
-        "↻",
-        date(change.after.date),
-        eventText(change.before.draft) + " → " + eventText(change.after),
-        "changed",
-      ),
-    ),
-    ...plan.removed.map((event) =>
-      row("−", date(event.draft.date), eventText(event.draft), "removed"),
-    ),
-  ].join("");
-}
-
-async function beginMonthSync(month: string) {
-  highlightSyncOffer = false;
-  await withGoogleAuthorization(month, () => previewMonthSync(month, false));
-}
-
-async function beginRemoveMonthEvents(
-  month: string,
-  after?: () => Promise<void>,
-) {
-  await withGoogleAuthorization(month, () =>
-    previewMonthSync(month, true, after),
-  );
-}
-
-async function previewMonthSync(
-  month: string,
-  removeAll: boolean,
-  after?: () => Promise<void>,
-) {
-  const previous = syncFor(month);
-  const desired = removeAll ? [] : desiredFor(month);
-  try {
-    open(
-      '<div class="busy"><div class="spinner"></div><h2>Проверяем Google Calendar</h2><p>Сверяем только события, созданные этой PWA.</p></div>',
-    );
-    const audits: RemoteAudit[] = previous
-      ? await auditCalendarSync(previous, googleCalendarGateway)
-      : [];
-    const plan = planCalendarSync(desired, previous);
-    const remoteChanged = audits.filter(
-      (audit) => audit.status === "changed",
-    ).length;
-    const remoteMissing = audits.filter(
-      (audit) => audit.status === "missing",
-    ).length;
-    const unsafe = audits.filter((audit) => audit.status === "unsafe").length;
-    const metadata = audits.filter(
-      (audit) => audit.status === "metadata",
-    ).length;
-    const hasWork =
-      plan.added.length +
-        plan.changed.length +
-        plan.removed.length +
-        remoteChanged +
-        remoteMissing +
-        unsafe +
-        metadata >
-      0;
-    if (!hasWork) {
-      if (removeAll) {
-        if (previous) await storage.removeSync(previous.id);
-        if (after) await after();
-        await refresh();
-        open(
-          "<h2>Событий нет</h2><p>Для " +
-            humanMonth(month) +
-            " и " +
-            esc(currentDelta) +
-            ' в Google Calendar ничего не осталось.</p><button class="primary" id="close">Готово</button>',
-        );
-        document.querySelector("#close")?.addEventListener("click", close);
-        return;
-      }
-      const record: CalendarMonthSync = previous
-        ? { ...previous, syncedAt: Date.now(), lastError: undefined }
-        : {
-            id: calendarSyncId(
-              month,
-              currentDelta,
-              googleSettings.accountProfileId,
-            ),
-            month,
-            deltaNumber: currentDelta,
-            accountProfileId: googleSettings.accountProfileId,
-            syncedAt: Date.now(),
-            events: {},
-          };
-      await storage.putSync(record);
-      await rememberGoogleSync(record.syncedAt!);
-      await refresh();
-      open(
-        "<h2>Всё актуально</h2><p>Изменений для " +
-          humanMonth(month) +
-          " и " +
-          esc(currentDelta) +
-          ' нет.</p><button class="primary" id="close">Готово</button>',
-      );
-      document.querySelector("#close")?.addEventListener("click", close);
-      return;
-    }
-    const warning =
-      remoteChanged || remoteMissing
-        ? '<aside class="sync-warning"><b>Изменения непосредственно в Google</b><span>' +
-          (remoteChanged ? `Изменено вручную: ${remoteChanged}. ` : "") +
-          (remoteMissing ? `Удалено вручную: ${remoteMissing}. ` : "") +
-          "После подтверждения события будут восстановлены по PDF.</span></aside>"
-        : "";
-    const unsafeWarning = unsafe
-      ? '<aside class="sync-warning"><b>Потеряна метка принадлежности: ' +
-        unsafe +
-        "</b><span>Эти события не будут изменены или удалены. При необходимости PWA создаст безопасную замену.</span></aside>"
-      : "";
-    const metadataNotice = metadata
-      ? '<aside class="sync-warning"><b>Обновление связи Google-аккаунта</b><span>Событий: ' +
-        metadata +
-        ". Сами смены не изменились; PWA добавит только новую защищённую метку аккаунта.</span></aside>"
-      : "";
-    const title = removeAll
-      ? "Удалить события из Google?"
-      : "Подтвердите синхронизацию";
-    const rows = previewRows(month, plan);
-    const reminderNote = removeAll
-      ? ""
-      : '<p class="reminder-preview"><b>Уведомления:</b> ' +
-        esc(calendarRemindersLabel(currentCalendarReminders())) +
-        "</p>";
-    open(
-      "<h2>" +
-        title +
-        "</h2><p><b>" +
-        syncSummary(plan) +
-        "</b><br>Основной календарь · " +
-        esc(currentDelta) +
-        "</p>" +
-        reminderNote +
-        warning +
-        unsafeWarning +
-        metadataNotice +
-        (rows ? '<ul class="sync-preview">' + rows + "</ul>" : "") +
-        '<button class="primary" id="apply-sync">' +
-        (removeAll ? "Удалить отмеченные события" : "Применить изменения") +
-        '</button><button id="cancel">Отмена</button>',
-    );
-    document.querySelector("#cancel")?.addEventListener("click", close);
-    document
-      .querySelector<HTMLButtonElement>("#apply-sync")
-      ?.addEventListener("click", async (event) => {
-        const button = event.currentTarget as HTMLButtonElement;
-        button.disabled = true;
-        try {
-          if (!hasLiveGoogleToken()) {
-            await requestGoogleToken("");
-            if (await activateGoogleAccount(false))
-              throw new GoogleAuthError(
-                "Google-аккаунт изменился. Откройте синхронизацию ещё раз для пересчитанного состояния.",
-              );
-          }
-          const install = await installationId();
-          open(
-            '<div class="busy"><div class="spinner"></div><h2>Обновляем Google Calendar</h2><p>Не закрывайте это окно.</p></div>',
-          );
-          const result = await applyCalendarSync({
-            month,
-            deltaNumber: currentDelta,
-            desired,
-            previous,
-            audits,
-            gateway: googleCalendarGateway,
-            eventId: (key, recovery) =>
-              deterministicGoogleEventId(
-                install,
-                calendarSyncId(
-                  month,
-                  currentDelta,
-                  googleSettings.accountProfileId,
-                ),
-                key,
-                recovery,
-              ),
-            accountProfileId: googleSettings.accountProfileId,
-            reminders: currentCalendarReminders(),
-            checkpoint: async (sync) => {
-              await storage.putSync(sync);
-            },
-          });
-          if (removeAll) await storage.removeSync(result.id);
-          else await storage.putSync(result);
-          await rememberGoogleSync(result.syncedAt!);
-          if (after) await after();
-          await refresh();
-          open(
-            "<h2>" +
-              (removeAll ? "События удалены" : "Синхронизация завершена") +
-              "</h2><p>Изменения применены только к событиям PWA для " +
-              humanMonth(month) +
-              " и " +
-              esc(currentDelta) +
-              '.</p><button class="primary" id="close">Готово</button>',
-          );
-          document.querySelector("#close")?.addEventListener("click", close);
-        } catch (error) {
-          await handleGoogleError(month, error);
-        }
-      });
-  } catch (error) {
-    await handleGoogleError(month, error);
-  }
-}
-
 function showMonths() {
   const pickerMonths = [
     ...new Set([
@@ -1989,8 +1430,12 @@ function showMonths() {
         "</b><span>" +
         esc(month.fileName) +
         " · " +
-        (candidateForMonth(month, currentDelta)?.shifts.length || 0) +
-        " подтверждённых отметок для " +
+        countLabel(candidateForMonth(month, currentDelta)?.shifts.length || 0, [
+          "подтверждённая отметка",
+          "подтверждённые отметки",
+          "подтверждённых отметок",
+        ]) +
+        " для " +
         esc(currentDelta) +
         "</span></button>",
     )
@@ -2009,23 +1454,6 @@ function showMonths() {
     }),
   );
   document.querySelector("#close")!.addEventListener("click", close);
-}
-
-function showImportedSyncChanges(month: string) {
-  const sync = syncFor(month);
-  if (!sync) return;
-  const plan = planCalendarSync(desiredFor(month), sync);
-  if (!plan.added.length && !plan.changed.length && !plan.removed.length)
-    return;
-  open(
-    "<h2>График уточнён</h2><p><b>" +
-      syncSummary(plan) +
-      '</b><br>События Google пока не изменены.</p><button class="primary" id="review-sync">Проверить и синхронизировать</button><button id="cancel">Позже</button>',
-  );
-  document.querySelector("#cancel")?.addEventListener("click", close);
-  document
-    .querySelector("#review-sync")
-    ?.addEventListener("click", () => void beginMonthSync(month));
 }
 
 function bindBackups() {
@@ -2109,24 +1537,27 @@ function showSettings() {
   document
     .querySelector("#salary-settings")
     ?.addEventListener("click", () => showSalarySettings(false));
-  document.querySelector("#wipe")?.addEventListener("click", async () => {
+  document.querySelector("#wipe")?.addEventListener("click", () => {
     const warning = trackedAcrossAccounts
-      ? " События Google Calendar при этом останутся; сначала удалите их через настройки соответствующего Google-аккаунта, если они больше не нужны."
+      ? '<aside class="sync-warning"><b>События Google Calendar останутся</b><span>Если они больше не нужны, сначала удалите их через настройки соответствующего Google-аккаунта.</span></aside>'
       : "";
-    if (
-      confirm(
-        "Удалить все локальные PDF, графики и настройки с этого устройства?" +
-          warning,
-      )
-    ) {
-      await storage.clear();
-      currentDelta = "";
-      googleSettings = { enabled: false };
-      clearGoogleAccessToken();
-      setGoogleLoginHint(undefined);
-      close();
-      await refresh();
-    }
+    confirmDialog({
+      title: "Удалить все данные?",
+      body:
+        "<p>Все локальные PDF, графики, записи и настройки будут удалены с этого устройства. Перед удалением можно сохранить резервную копию.</p>" +
+        warning,
+      confirm: "Удалить всё",
+      onConfirm: async () => {
+        await storage.clear();
+        currentDelta = "";
+        googleSettings = { enabled: false };
+        clearGoogleAccessToken();
+        setGoogleLoginHint(undefined);
+        close();
+        await refresh();
+      },
+      onCancel: showSettings,
+    });
   });
 }
 
@@ -2311,534 +1742,6 @@ async function applyDeltaSwitch(nextDelta: string) {
   if (deltaReturnToSettings) showSettings();
 }
 
-function showGoogleSettings() {
-  const records = currentAccountSyncs().filter(
-    (sync) => Object.keys(sync.events).length,
-  );
-  const eventCount = records.reduce(
-    (sum, sync) => sum + Object.keys(sync.events).length,
-    0,
-  );
-  const currentRecord = selected ? syncFor(selected) : undefined;
-  const currentEventCount = currentRecord
-    ? Object.keys(currentRecord.events).length
-    : 0;
-  const status = googleSettings.enabled
-    ? "<b>" +
-      esc(
-        googleSettings.accountEmail ||
-          "Аккаунт будет определён при следующей проверке",
-      ) +
-      "</b> · Подключено"
-    : "Интеграция выключена. Локальные функции работают без Google.";
-  const syncAction =
-    googleSettings.enabled && selected
-      ? '<button class="primary" id="google-sync-current">Проверить / синхронизировать ' +
-        esc(humanMonth(selected)) +
-        "</button>"
-      : "";
-  const removeMonthAction = currentEventCount
-    ? '<button class="calendar-button google-remove-month" id="remove-google-current">Удалить события ' +
-      esc(humanMonth(selected)) +
-      " из Google <span>локальный график оставить</span></button>"
-    : "";
-  const remindersAction = googleSettings.enabled
-    ? '<button class="calendar-button reminder-settings-button" id="calendar-reminders"><b>Уведомления о сменах</b><span>' +
-      esc(calendarRemindersLabel(currentCalendarReminders())) +
-      "</span><small>" +
-      (eventCount
-        ? "Можно применить сразу ко всем синхронизированным сменам"
-        : "Будет применяться к новым сменам") +
-      "</small></button>"
-    : "";
-  open(
-    "<h2>Google Calendar</h2><p>" +
-      status +
-      "</p><p>Смены добавляются в ваш основной календарь. Приложение изменяет только созданные им события.</p>" +
-      syncAction +
-      remindersAction +
-      (googleSettings.enabled
-        ? '<button class="calendar-button" id="switch-google">Сменить Google-аккаунт <span>выбрать явно</span></button><button class="calendar-button" id="disconnect-google">Отключить интеграцию <span>события оставить</span></button>'
-        : '<button class="primary" id="connect-google">Подключить Google Calendar</button>') +
-      removeMonthAction +
-      (eventCount
-        ? '<button class="danger" id="remove-all-google">Удалить все события PWA из Google (' +
-          eventCount +
-          ")</button>"
-        : "") +
-      '<button id="back">Назад</button>',
-  );
-  document.querySelector("#back")?.addEventListener("click", showSettings);
-  document
-    .querySelector("#connect-google")
-    ?.addEventListener("click", () => void connectGoogleFromSettings());
-  document
-    .querySelector("#switch-google")
-    ?.addEventListener("click", () => void switchGoogleAccount());
-  document
-    .querySelector("#google-sync-current")
-    ?.addEventListener("click", () => {
-      close();
-      void beginMonthSync(selected);
-    });
-  document
-    .querySelector("#calendar-reminders")
-    ?.addEventListener("click", showCalendarReminderSettings);
-  document
-    .querySelector("#remove-google-current")
-    ?.addEventListener("click", () => void beginRemoveMonthEvents(selected));
-  document
-    .querySelector("#disconnect-google")
-    ?.addEventListener("click", async () => {
-      await revokeGoogleAccess();
-      googleSettings = {
-        ...googleSettings,
-        enabled: false,
-        accountEmail: undefined,
-      };
-      await storage.set("googleIntegration", googleSettings);
-      setGoogleLoginHint(undefined);
-      showGoogleSettings();
-    });
-  document
-    .querySelector("#remove-all-google")
-    ?.addEventListener(
-      "click",
-      () => void removeSyncRecords(records, async () => {}),
-    );
-}
-
-function showCalendarReminderSettings() {
-  const current = currentCalendarReminders();
-  const option = (
-    mode: CalendarReminderSettings["mode"],
-    title: string,
-    text: string,
-  ) =>
-    '<button class="choice ' +
-    (current.mode === mode ? "recommended" : "") +
-    '" data-reminder-mode="' +
-    mode +
-    '"><b>' +
-    title +
-    "</b><span>" +
-    text +
-    "</span></button>";
-  open(
-    '<h2>Уведомления о сменах</h2><p>Напоминания отсчитываются от начала смены. Настройка относится только к событиям этой PWA.</p><div class="choices">' +
-      option(
-        "default",
-        "Как в Google Calendar",
-        "Использовать стандартные уведомления основного календаря",
-      ) +
-      option("none", "Без уведомлений", "Создавать смены без напоминаний") +
-      option(
-        "custom",
-        "Настроить",
-        current.mode === "custom"
-          ? calendarRemindersLabel(current)
-          : "Одно или несколько напоминаний до начала смены",
-      ) +
-      '</div><button id="back">Назад</button>',
-  );
-  document
-    .querySelector("#back")
-    ?.addEventListener("click", showGoogleSettings);
-  document
-    .querySelector('[data-reminder-mode="default"]')
-    ?.addEventListener("click", () =>
-      confirmCalendarReminderSettings({ mode: "default" }),
-    );
-  document
-    .querySelector('[data-reminder-mode="none"]')
-    ?.addEventListener("click", () =>
-      confirmCalendarReminderSettings({ mode: "none" }),
-    );
-  document
-    .querySelector('[data-reminder-mode="custom"]')
-    ?.addEventListener("click", () =>
-      showCustomCalendarReminders(
-        current.mode === "custom" ? current.minutes : [60],
-      ),
-    );
-}
-
-function showCustomCalendarReminders(initial: number[]) {
-  let selectedMinutes = [...new Set(initial)].sort((a, b) => a - b).slice(0, 5);
-  const renderEditor = () => {
-    const presets = [15, 60, 120, 720, 1_440]
-      .map(
-        (minutes) =>
-          '<button data-reminder-preset="' +
-          minutes +
-          '"' +
-          (selectedMinutes.includes(minutes)
-            ? ' class="active" aria-pressed="true"'
-            : ' aria-pressed="false"') +
-          ">" +
-          reminderOffsetLabel(minutes) +
-          "</button>",
-      )
-      .join("");
-    const chips = selectedMinutes.length
-      ? selectedMinutes
-          .map(
-            (minutes) =>
-              '<button class="reminder-chip" data-remove-reminder="' +
-              minutes +
-              '" aria-label="Убрать ' +
-              esc(reminderOffsetLabel(minutes)) +
-              '">' +
-              esc(reminderOffsetLabel(minutes)) +
-              " ×</button>",
-          )
-          .join("")
-      : '<span class="reminder-empty">Выберите хотя бы одно напоминание</span>';
-    open(
-      '<h2>Свои уведомления</h2><p>Можно установить до пяти напоминаний.</p><div class="reminder-presets">' +
-        presets +
-        '</div><div class="reminder-chips">' +
-        chips +
-        '</div><div class="reminder-add"><input id="reminder-value" type="number" inputmode="numeric" min="1" value="30" aria-label="Интервал"><select id="reminder-unit" aria-label="Единица времени"><option value="1">минут</option><option value="60">часов</option><option value="1440">дней</option></select><button id="add-reminder">Добавить</button></div><button class="primary" id="save-reminders"' +
-        (selectedMinutes.length ? "" : " disabled") +
-        '>Продолжить</button><button id="back">Назад</button>',
-    );
-    document
-      .querySelector("#back")
-      ?.addEventListener("click", showCalendarReminderSettings);
-    document
-      .querySelectorAll<HTMLButtonElement>("[data-reminder-preset]")
-      .forEach((button) =>
-        button.addEventListener("click", () => {
-          const minutes = Number(button.dataset.reminderPreset);
-          selectedMinutes = selectedMinutes.includes(minutes)
-            ? selectedMinutes.filter((item) => item !== minutes)
-            : [...selectedMinutes, minutes].sort((a, b) => a - b).slice(0, 5);
-          renderEditor();
-        }),
-      );
-    document
-      .querySelectorAll<HTMLButtonElement>("[data-remove-reminder]")
-      .forEach((button) =>
-        button.addEventListener("click", () => {
-          selectedMinutes = selectedMinutes.filter(
-            (item) => item !== Number(button.dataset.removeReminder),
-          );
-          renderEditor();
-        }),
-      );
-    document.querySelector("#add-reminder")?.addEventListener("click", () => {
-      const value = Number(
-        document.querySelector<HTMLInputElement>("#reminder-value")?.value,
-      );
-      const unit = Number(
-        document.querySelector<HTMLSelectElement>("#reminder-unit")?.value,
-      );
-      const minutes = value * unit;
-      if (
-        !Number.isInteger(minutes) ||
-        minutes < 0 ||
-        minutes > 40_320 ||
-        selectedMinutes.length >= 5
-      )
-        return;
-      selectedMinutes = [...new Set([...selectedMinutes, minutes])].sort(
-        (a, b) => a - b,
-      );
-      renderEditor();
-    });
-    document.querySelector("#save-reminders")?.addEventListener("click", () =>
-      confirmCalendarReminderSettings({
-        mode: "custom",
-        minutes: selectedMinutes,
-      }),
-    );
-  };
-  renderEditor();
-}
-
-function confirmCalendarReminderSettings(value: CalendarReminderSettings) {
-  const next = normalizeCalendarReminders(value);
-  const records = currentAccountSyncs().filter(
-    (sync) => Object.keys(sync.events).length,
-  );
-  const eventCount = records.reduce(
-    (sum, sync) => sum + Object.keys(sync.events).length,
-    0,
-  );
-  if (!eventCount) {
-    void saveCalendarReminderSettings(next).then(showGoogleSettings);
-    return;
-  }
-  open(
-    "<h2>Применить уведомления?</h2><p><b>" +
-      esc(calendarRemindersLabel(next)) +
-      '</b><br>Новая настройка всегда будет использоваться для следующих смен.</p><button class="primary" id="reminders-all">Применить ко всем сменам (' +
-      eventCount +
-      ')</button><button id="reminders-new">Только для новых</button><button id="back">Отмена</button>',
-  );
-  document
-    .querySelector("#back")
-    ?.addEventListener("click", showCalendarReminderSettings);
-  document
-    .querySelector("#reminders-new")
-    ?.addEventListener("click", async () => {
-      await saveCalendarReminderSettings(next);
-      showGoogleSettings();
-    });
-  document
-    .querySelector("#reminders-all")
-    ?.addEventListener("click", async () => {
-      await saveCalendarReminderSettings(next);
-      await updateAllCalendarReminders(records, next);
-    });
-}
-
-async function saveCalendarReminderSettings(value: CalendarReminderSettings) {
-  googleSettings = {
-    ...googleSettings,
-    calendarReminders: normalizeCalendarReminders(value),
-  };
-  await storage.set("googleIntegration", googleSettings);
-}
-
-async function updateAllCalendarReminders(
-  records: CalendarMonthSync[],
-  settings: CalendarReminderSettings,
-) {
-  const contextMonth = records[0]?.month || selected;
-  await withGoogleAuthorization(contextMonth, async () => {
-    open(
-      '<div class="busy"><div class="spinner"></div><h2>Проверяем события Google</h2><p>Проверяем защищённые метки PWA перед обновлением.</p></div>',
-    );
-    const audited: Array<{ sync: CalendarMonthSync; audits: RemoteAudit[] }> =
-      [];
-    for (const sync of records)
-      audited.push({
-        sync,
-        audits: await auditCalendarSync(sync, googleCalendarGateway),
-      });
-    const allAudits = audited.flatMap((item) => item.audits);
-    const updateCount = allAudits.filter(
-      (audit) =>
-        audit.status === "ok" ||
-        audit.status === "changed" ||
-        audit.status === "metadata",
-    ).length;
-    const missing = allAudits.filter(
-      (audit) => audit.status === "missing",
-    ).length;
-    const unsafe = allAudits.filter(
-      (audit) => audit.status === "unsafe",
-    ).length;
-    const skipped = missing + unsafe;
-    if (!updateCount) {
-      open(
-        "<h2>Нет доступных событий</h2><p>Не найдено событий PWA, которым можно безопасно изменить уведомления." +
-          (skipped ? " Пропущено: " + skipped + "." : "") +
-          '</p><button class="primary" id="back">Понятно</button>',
-      );
-      document
-        .querySelector("#back")
-        ?.addEventListener("click", showGoogleSettings);
-      return;
-    }
-    open(
-      "<h2>Обновить уведомления?</h2><p><b>" +
-        esc(calendarRemindersLabel(settings)) +
-        "</b><br>Будет обновлено событий: " +
-        updateCount +
-        ". Время, название и содержание событий не изменятся." +
-        (skipped
-          ? " Пропущено удалённых или небезопасных событий: " + skipped + "."
-          : "") +
-        '</p><button class="primary" id="confirm-reminder-update">Обновить уведомления</button><button id="back">Отмена</button>',
-    );
-    document
-      .querySelector("#back")
-      ?.addEventListener("click", showGoogleSettings);
-    document
-      .querySelector<HTMLButtonElement>("#confirm-reminder-update")
-      ?.addEventListener("click", async (event) => {
-        (event.currentTarget as HTMLButtonElement).disabled = true;
-        try {
-          if (!hasLiveGoogleToken()) {
-            await requestGoogleToken("");
-            if (await activateGoogleAccount(false))
-              throw new GoogleAuthError(
-                "Google-аккаунт изменился. Повторите операцию для выбранного аккаунта.",
-              );
-          }
-          open(
-            '<div class="busy"><div class="spinner"></div><h2>Обновляем уведомления</h2><p>Не закрывайте это окно.</p></div>',
-          );
-          const signature = reminderSignature(settings);
-          const timestamp = Date.now();
-          for (const item of audited) {
-            const events = { ...item.sync.events };
-            for (const audit of item.audits) {
-              if (
-                audit.status !== "ok" &&
-                audit.status !== "changed" &&
-                audit.status !== "metadata"
-              )
-                continue;
-              const tracked = events[audit.key];
-              if (!tracked || !audit.remote) continue;
-              const remote = await patchGoogleEventReminders(
-                tracked.eventId,
-                settings,
-                audit.remote.etag,
-              );
-              events[audit.key] = {
-                ...tracked,
-                reminderSignature: signature,
-                etag:
-                  audit.status === "changed"
-                    ? tracked.etag
-                    : remote.etag || tracked.etag,
-                updated: remote.updated || tracked.updated,
-              };
-            }
-            await storage.putSync({
-              ...item.sync,
-              events,
-              syncedAt: timestamp,
-              lastError: undefined,
-            });
-          }
-          await rememberGoogleSync(timestamp);
-          await refresh();
-          open(
-            "<h2>Уведомления обновлены</h2><p>Настройка применена к " +
-              updateCount +
-              " событиям этой PWA." +
-              (skipped ? " Пропущено: " + skipped + "." : "") +
-              '</p><button class="primary" id="back">Готово</button>',
-          );
-          document
-            .querySelector("#back")
-            ?.addEventListener("click", showGoogleSettings);
-        } catch (error) {
-          await handleGoogleError(contextMonth, error);
-        }
-      });
-  });
-}
-
-async function switchGoogleAccount() {
-  if (!navigator.onLine) {
-    open(
-      '<h2>Нет сети</h2><p>Смена Google-аккаунта требует интернет.</p><button class="primary" id="back">Понятно</button>',
-    );
-    document
-      .querySelector("#back")
-      ?.addEventListener("click", showGoogleSettings);
-    return;
-  }
-  try {
-    open(
-      '<div class="busy"><div class="spinner"></div><h2>Готовим выбор аккаунта</h2></div>',
-    );
-    await prepareGoogleIdentityServices();
-    open(
-      '<h2>Сменить Google-аккаунт?</h2><p>События и история синхронизации прежнего аккаунта сохранятся отдельно и не будут смешаны с выбранным аккаунтом.</p><button class="primary" id="select-google-account">Выбрать Google-аккаунт</button><button id="back">Отмена</button>',
-    );
-    document
-      .querySelector("#back")
-      ?.addEventListener("click", showGoogleSettings);
-    document
-      .querySelector<HTMLButtonElement>("#select-google-account")
-      ?.addEventListener("click", async (event) => {
-        const button = event.currentTarget as HTMLButtonElement;
-        button.disabled = true;
-        try {
-          clearGoogleAccessToken();
-          await requestGoogleToken("select_account");
-          await activateGoogleAccount(true);
-          await refresh();
-          open(
-            "<h2>Google-аккаунт выбран</h2><p><b>" +
-              esc(googleSettings.accountEmail || "") +
-              '</b><br>Состояние синхронизации пересчитано для выбранного основного календаря. Данные других аккаунтов остались изолированы.</p><button class="primary" id="back">Готово</button>',
-          );
-          document
-            .querySelector("#back")
-            ?.addEventListener("click", showGoogleSettings);
-        } catch (error) {
-          open(
-            "<h2>Не удалось сменить аккаунт</h2><p>" +
-              esc(googleErrorText(error)) +
-              '</p><button class="primary" id="back">Понятно</button>',
-          );
-          document
-            .querySelector("#back")
-            ?.addEventListener("click", showGoogleSettings);
-        }
-      });
-  } catch (error) {
-    open(
-      "<h2>Не удалось сменить аккаунт</h2><p>" +
-        esc(googleErrorText(error)) +
-        '</p><button class="primary" id="back">Понятно</button>',
-    );
-    document
-      .querySelector("#back")
-      ?.addEventListener("click", showGoogleSettings);
-  }
-}
-
-async function connectGoogleFromSettings() {
-  if (!navigator.onLine) {
-    open(
-      '<h2>Нет сети</h2><p>Подключение Google требует интернет. Все локальные функции доступны офлайн.</p><button class="primary" id="back">Понятно</button>',
-    );
-    document
-      .querySelector("#back")
-      ?.addEventListener("click", showGoogleSettings);
-    return;
-  }
-  try {
-    open(
-      '<div class="busy"><div class="spinner"></div><h2>Готовим вход через Google</h2></div>',
-    );
-    await prepareGoogleIdentityServices();
-    open(
-      '<h2>Подключить Google Calendar?</h2><p>Токен не сохраняется долговременно. Никакие события не будут созданы до отдельного подтверждения синхронизации месяца.</p><button class="primary" id="authorize-google">Продолжить с Google</button><button id="back">Отмена</button>',
-    );
-    document
-      .querySelector("#back")
-      ?.addEventListener("click", showGoogleSettings);
-    document
-      .querySelector("#authorize-google")
-      ?.addEventListener("click", async () => {
-        try {
-          await requestGoogleToken("");
-          await activateGoogleAccount(false);
-          showGoogleSettings();
-        } catch (error) {
-          open(
-            "<h2>Не удалось подключить</h2><p>" +
-              esc(googleErrorText(error)) +
-              '</p><button class="primary" id="back">Понятно</button>',
-          );
-          document
-            .querySelector("#back")
-            ?.addEventListener("click", showGoogleSettings);
-        }
-      });
-  } catch (error) {
-    open(
-      "<h2>Не удалось подключить</h2><p>" +
-        esc(googleErrorText(error)) +
-        '</p><button class="primary" id="back">Понятно</button>',
-    );
-    document
-      .querySelector("#back")
-      ?.addEventListener("click", showGoogleSettings);
-  }
-}
-
 async function deleteLocalMonth(id: string) {
   const syncRecords = currentAccountSyncs().filter(
     (sync) => sync.month === id && Object.keys(sync.events).length,
@@ -2847,16 +1750,16 @@ async function deleteLocalMonth(id: string) {
     await storage.remove(id);
   };
   if (!syncRecords.length) {
-    if (
-      confirm(
-        "Удалить " +
-          humanMonth(id) +
-          " из приложения? Исходный PDF в папке устройства не удаляется. Ваши записи, отпуск, больничные и история сохранятся; зависимые расчёты станут менее точными.",
-      )
-    ) {
-      await removeLocal();
-      await refresh();
-    }
+    confirmDialog({
+      title: "Удалить " + humanMonth(id) + "?",
+      body: "<p>Исходный PDF в папке устройства не удаляется. Ваши записи, отпуск, больничные и история сохранятся; зависимые расчёты станут менее точными.</p>",
+      confirm: "Удалить график",
+      onConfirm: async () => {
+        await removeLocal();
+        close();
+        await refresh();
+      },
+    });
     return;
   }
   const count = syncRecords.reduce(
@@ -2882,112 +1785,46 @@ async function deleteLocalMonth(id: string) {
     );
 }
 
-async function removeSyncRecords(
-  records: CalendarMonthSync[],
-  after: () => Promise<void>,
-) {
-  if (!records.length) {
-    await after();
-    await refresh();
+function confirmDialog(options: {
+  title: string;
+  body: string;
+  confirm: string;
+  onConfirm: () => Promise<void>;
+  onCancel?: () => void;
+}) {
+  open(
+    "<h2>" +
+      esc(options.title) +
+      "</h2>" +
+      options.body +
+      '<button class="danger" id="confirm-danger">' +
+      esc(options.confirm) +
+      '</button><button id="cancel" autofocus>Отмена</button>',
+  );
+  document
+    .querySelector("#cancel")
+    ?.addEventListener("click", options.onCancel || close);
+  document
+    .querySelector<HTMLButtonElement>("#confirm-danger")
+    ?.addEventListener("click", (event) => {
+      (event.currentTarget as HTMLButtonElement).disabled = true;
+      run(options.onConfirm);
+    });
+}
+
+// Android Chrome often downloads a blob: PDF instead of showing it in a new
+// tab, so the documents list also offers an explicit download with its name.
+async function downloadPdf(id: string) {
+  const pdf = await storage.pdf(id);
+  if (!pdf) {
+    await openPdf(id);
     return;
   }
-  const contextMonth = records[0].month;
-  await withGoogleAuthorization(
-    contextMonth,
-    async () => {
-      open(
-        '<div class="busy"><div class="spinner"></div><h2>Проверяем события Google</h2></div>',
-      );
-      const audited: Array<{ sync: CalendarMonthSync; audits: RemoteAudit[] }> =
-        [];
-      for (const sync of records)
-        audited.push({
-          sync,
-          audits: await auditCalendarSync(sync, googleCalendarGateway),
-        });
-      const total = records.reduce(
-        (sum, sync) => sum + Object.keys(sync.events).length,
-        0,
-      );
-      const changed = audited
-        .flatMap((item) => item.audits)
-        .filter((audit) => audit.status === "changed").length;
-      const missing = audited
-        .flatMap((item) => item.audits)
-        .filter((audit) => audit.status === "missing").length;
-      const unsafe = audited
-        .flatMap((item) => item.audits)
-        .filter((audit) => audit.status === "unsafe").length;
-      open(
-        "<h2>Удалить события PWA из Google?</h2><p>Отслеживаемых событий: " +
-          total +
-          "." +
-          (changed ? " Изменено вручную: " + changed + "." : "") +
-          (missing ? " Уже удалено: " + missing + "." : "") +
-          "</p>" +
-          (unsafe
-            ? '<aside class="sync-warning"><b>Без метки PWA: ' +
-              unsafe +
-              "</b><span>Они не будут затронуты.</span></aside>"
-            : "") +
-          '<button class="danger" id="confirm-remove-google">Удалить подтверждённые события</button><button id="cancel">Отмена</button>',
-      );
-      document.querySelector("#cancel")?.addEventListener("click", close);
-      document
-        .querySelector("#confirm-remove-google")
-        ?.addEventListener("click", async () => {
-          try {
-            if (!hasLiveGoogleToken()) {
-              await requestGoogleToken("");
-              if (await activateGoogleAccount(false))
-                throw new GoogleAuthError(
-                  "Google-аккаунт изменился. Повторите операцию для выбранного аккаунта.",
-                );
-            }
-            open(
-              '<div class="busy"><div class="spinner"></div><h2>Удаляем события PWA</h2></div>',
-            );
-            const install = await installationId();
-            for (const item of audited) {
-              await applyCalendarSync({
-                month: item.sync.month,
-                deltaNumber: item.sync.deltaNumber,
-                desired: [],
-                previous: item.sync,
-                audits: item.audits,
-                gateway: googleCalendarGateway,
-                eventId: (key, recovery) =>
-                  deterministicGoogleEventId(
-                    install,
-                    item.sync.id,
-                    key,
-                    recovery,
-                  ),
-                accountProfileId: item.sync.accountProfileId,
-                checkpoint: async (sync) => {
-                  await storage.putSync(sync);
-                },
-              });
-              await storage.removeSync(item.sync.id);
-            }
-            await after();
-            await rememberGoogleSync(Date.now());
-            await refresh();
-            open(
-              '<h2>Готово</h2><p>Удалены только события, однозначно отмеченные как созданные этой PWA.</p><button class="primary" id="close">Закрыть</button>',
-            );
-            document.querySelector("#close")?.addEventListener("click", close);
-          } catch (error) {
-            await handleGoogleError(
-              contextMonth,
-              error,
-              records[0].deltaNumber,
-            );
-          }
-        });
-    },
-    records[0].deltaNumber,
-  );
+  const month = months.find((item) => item.id === id);
+  const name = month?.fileName?.toLowerCase().endsWith(".pdf")
+    ? month.fileName
+    : `grafik-${id}.pdf`;
+  download(pdf, name);
 }
 
 async function openPdf(id: string, popup: Window | null = null) {
@@ -3014,7 +1851,7 @@ function offerUpdate() {
   notice.innerHTML =
     '<div><b>Доступна новая версия</b><span>Ваши сохранённые графики останутся на устройстве.</span></div><button class="primary">Перезапустить</button>';
   notice.querySelector("button")!.addEventListener("click", async () => {
-    if (dialogBusy() || pending || document.querySelector("#dialog[open]")) {
+    if (dialogBusy() || hasPendingImport() || document.querySelector("#dialog[open]")) {
       notice.querySelector("span")!.textContent =
         "Сначала завершите действие и закройте диалог.";
       return;
@@ -3041,6 +1878,47 @@ function checkForUpdate() {
   });
 }
 
+// Minute updates touch only the next-shift block; a full render (which resets
+// gestures, open sections and focus) happens only when the date changes.
+let renderedDay = "";
+let renderedHero = "";
+function heroHtml() {
+  return currentDelta === personalSettings.owner &&
+    activeAbsence(payrollContext())
+    ? activeAbsenceCard(payrollContext())
+    : hero(upcomingDay());
+}
+function clockTick() {
+  if (
+    document.hidden ||
+    document.querySelector("#dialog[open]") ||
+    monthTransitioning ||
+    calendarGestureActive
+  )
+    return;
+  if (todayId() !== renderedDay) {
+    render();
+    return;
+  }
+  if (section !== "calendar") return;
+  const current = document.querySelector<HTMLElement>(
+    ".app-content > .hero, .app-content > .active-absence",
+  );
+  if (!current) return;
+  const next = heroHtml();
+  if (next === renderedHero) return;
+  const holder = document.createElement("div");
+  holder.innerHTML = next;
+  const element = holder.firstElementChild as HTMLElement | null;
+  if (!element) return;
+  const hadFocus = current.contains(document.activeElement);
+  current.replaceWith(element);
+  renderedHero = next;
+  bindHero();
+  bindPersonalActions(element);
+  if (hadFocus) element.focus({ preventScroll: true });
+}
+
 applyUpdate = registerSW({
   onNeedRefresh: offerUpdate,
   onRegisteredSW(_url, registration) {
@@ -3050,12 +1928,7 @@ applyUpdate = registerSW({
 setInterval(checkForUpdate, 60 * 60_000);
 document.addEventListener("visibilitychange", () => {
   checkForUpdate();
-  if (
-    !document.hidden &&
-    !monthTransitioning &&
-    !document.querySelector<HTMLDialogElement>("#dialog")?.open
-  )
-    render();
+  clockTick();
 });
 function networkChanged() {
   if (document.querySelector("#dialog[open]")) {
@@ -3087,7 +1960,7 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener(
   "cancel",
   () => {
-    if (!dialogBusy()) pending = null;
+    if (!dialogBusy()) clearPendingImport();
   },
   true,
 );
@@ -3117,6 +1990,63 @@ window.addEventListener("beforeunload", (event) => {
     event.returnValue = "";
   }
 });
+const flowHost = {
+  get months() {
+    return months;
+  },
+  get personalEvents() {
+    return personalEvents;
+  },
+  get googleSettings() {
+    return googleSettings;
+  },
+  set googleSettings(value: GoogleIntegrationSettings) {
+    googleSettings = value;
+  },
+  get calendarSyncs() {
+    return calendarSyncs;
+  },
+  set calendarSyncs(value: CalendarMonthSync[]) {
+    calendarSyncs = value;
+  },
+  get currentDelta() {
+    return currentDelta;
+  },
+  set currentDelta(value: string) {
+    currentDelta = value;
+  },
+  get selected() {
+    return selected;
+  },
+  set selected(value: string) {
+    selected = value;
+  },
+  get selectedDate() {
+    return selectedDate;
+  },
+  set selectedDate(value: string | null) {
+    selectedDate = value;
+  },
+  get highlightSyncOffer() {
+    return highlightSyncOffer;
+  },
+  set highlightSyncOffer(value: boolean) {
+    highlightSyncOffer = value;
+  },
+  blankMonth,
+  currentAccountSyncs,
+  currentCalendarReminders,
+  syncFor,
+  desiredFor,
+  date,
+  refresh,
+  render,
+  close,
+  showSettings,
+};
+initGoogleFlow(flowHost);
+initImportFlow(flowHost);
+
 async function start() {
   try {
     calendarMode =
@@ -3135,12 +2065,4 @@ async function start() {
   }
 }
 void start();
-setInterval(() => {
-  if (
-    !document.hidden &&
-    !document.querySelector("#dialog[open]") &&
-    !monthTransitioning &&
-    !calendarGestureActive
-  )
-    render();
-}, 60_000);
+setInterval(clockTick, 60_000);

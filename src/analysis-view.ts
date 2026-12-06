@@ -2,7 +2,7 @@ import type { WorkInterval } from "./intervals";
 import { humanMonth } from "./schedule";
 import { candidateForMonth } from "./roster";
 import { analyzeMonth, type AnalysisCheck } from "./month-analysis";
-import { esc, icon } from "./ui";
+import { esc, icon, plural } from "./ui";
 import { salaryForecast } from "./salary-calculation";
 import {
   rankEmployeeWorkload,
@@ -286,8 +286,59 @@ export function analysisView(
       "</p>"
     : "";
   const leave = analysis.leaveDays
-    ? "<div><b>" + analysis.leaveDays + "</b><span>дней с отпуском</span></div>"
+    ? "<div><b>" +
+      analysis.leaveDays +
+      "</b><span>" +
+      plural(analysis.leaveDays, ["день", "дня", "дней"]) +
+      " с отпуском</span></div>"
     : "";
+  // Zero tiles carry no information; show only what the month contains.
+  const metricTiles =
+    (analysis.operationalShiftCount
+      ? "<div><b>" +
+        analysis.operationalShiftCount +
+        "</b><span>" +
+        plural(analysis.operationalShiftCount, [
+          "оперативная смена",
+          "оперативные смены",
+          "оперативных смен",
+        ]) +
+        " · 24 ч</span></div>"
+      : "") +
+    (analysis.workdayCount
+      ? "<div><b>" +
+        analysis.workdayCount +
+        "</b><span>" +
+        plural(analysis.workdayCount, [
+          "служебный рабочий день",
+          "служебных рабочих дня",
+          "служебных рабочих дней",
+        ]) +
+        "</span></div>"
+      : "") +
+    (analysis.homeDutyHours
+      ? "<div><b>" +
+        formatAnalysisHours(analysis.homeDutyHours) +
+        "</b><span>valveaeg · V</span></div>"
+      : "") +
+    leave;
+  const metrics = metricTiles
+    ? '<section class="analysis-metrics">' + metricTiles + "</section>"
+    : "";
+  const fullShiftsDiffer =
+    Math.abs(analysis.workHours - analysis.calendarHours) >= 0.05;
+  const fullShifts = fullShiftsDiffer
+    ? "<span>Полные смены месяца: <b>" +
+      formatAnalysisHours(analysis.workHours) +
+      "</b> — " +
+      (analysis.workHours > analysis.calendarHours
+        ? "с учётом смены, переходящей в следующий месяц"
+        : "без части смены из предыдущего месяца") +
+      "</span>"
+    : "";
+  const monthDayHours =
+    Math.round((analysis.calendarHours - analysis.calendarNightHours) * 10) /
+    10;
   const boundary =
     !analysis.hasPreviousMonth ||
     !analysis.hasFollowingMonth ||
@@ -328,37 +379,29 @@ export function analysisView(
     navigation +
     '<div class="analysis-mode"><b>Päästeametnik · Demineerimiskeskus</b><span>Summeeritud tööajaarvestus</span></div><section class="analysis-summary"><small>' +
     esc(currentDelta) +
-    " · рабочее время</small><strong>" +
-    formatAnalysisHours(analysis.workHours) +
+    " · рабочее время в месяце</small><strong>" +
+    formatAnalysisHours(analysis.calendarHours) +
     "</strong>" +
     totalParts +
     '<div class="analysis-accounting"><span>По исходному PDF: <b>' +
     formatAnalysisHours(analysis.pdfHours) +
-    "</b></span><span>В пределах месяца: <b>" +
-    formatAnalysisHours(analysis.calendarHours) +
-    '</b></span><details><summary>Как считаются часы</summary><small>Крупное число — полные смены, начавшиеся в месяце. В пределах месяца часы обрезаются по полуночи; предыдущая смена учитывается, если есть её график. Часы плановые, по местному времени.</small></details></div><div class="hours-bar" aria-label="Дневные ' +
-    formatAnalysisHours(analysis.dayHours) +
+    "</b></span>" +
+    fullShifts +
+    '<details><summary>Как считаются часы</summary><small>Крупное число — часы в пределах месяца: смены обрезаются по полуночи на границе месяцев, предыдущая смена учитывается, если есть её график. Полные смены — все смены, начавшиеся в месяце, целиком. Часы плановые; в ночь перехода на летнее или зимнее время суточная смена длится 23 или 25 ч.</small></details></div><div class="hours-bar" aria-label="Дневные ' +
+    formatAnalysisHours(monthDayHours) +
     ", ночные " +
-    formatAnalysisHours(analysis.nightHours) +
+    formatAnalysisHours(analysis.calendarNightHours) +
     '"><i data-night="' +
-    (analysis.workHours
-      ? (analysis.nightHours / analysis.workHours) * 100
+    (analysis.calendarHours
+      ? (analysis.calendarNightHours / analysis.calendarHours) * 100
       : 0) +
     '"></i></div><div class="hours-key"><span><i class="day-hours"></i>Дневные 06–22 <b>' +
-    formatAnalysisHours(analysis.dayHours) +
+    formatAnalysisHours(monthDayHours) +
     '</b></span><span><i class="night-hours"></i>Ночные 22–06 <b>' +
-    formatAnalysisHours(analysis.nightHours) +
+    formatAnalysisHours(analysis.calendarNightHours) +
     '</b></span></div></section><p class="analysis-context"><b>24 ч — оперативная смена.</b> Остальные отметки, обычно 8 или 12 ч, показаны как служебные рабочие дни: это могут быть обучение, учения или дни командировки. Точную причину PDF не кодирует.</p>' +
     tentative +
-    '<section class="analysis-metrics"><div><b>' +
-    analysis.operationalShiftCount +
-    "</b><span>оперативных смен · 24 ч</span></div><div><b>" +
-    analysis.workdayCount +
-    "</b><span>служебных рабочих дней</span></div><div><b>" +
-    formatAnalysisHours(analysis.homeDutyHours) +
-    "</b><span>valveaeg · V</span></div>" +
-    leave +
-    "</section>" +
+    metrics +
     employeeWorkload +
     salaryCard +
     boundary +

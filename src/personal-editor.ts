@@ -322,7 +322,7 @@ export function openEventEditor(
             "title",
             draft.title,
             "text",
-            'required maxlength="200" autofocus',
+            'required maxlength="200"',
           ) +
           select("Когда", "noteMode", noteMode, [
             ["all", "Весь день"],

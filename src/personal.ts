@@ -13,7 +13,7 @@ import type {
 } from "./personal-types";
 import { buildCalendarDrafts } from "./calendar-sync";
 import { allMarksForDelta, candidateForMonth } from "./roster";
-import { workIntervals, tallinnWallTime } from "./intervals";
+import { daylightSavingCorrection, workIntervals, tallinnWallTime } from "./intervals";
 import {
   monthlyWorkNorm,
   isEstonianPublicHoliday,
@@ -274,21 +274,24 @@ export function intervalStats(values: PersonalInterval[], month?: string) {
   for (const i of values) {
     const c = clip(i, start, end);
     if (!c) continue;
+    // Real elapsed minutes: a 24 h wall-clock shift lasts 23/25 h on DST days.
+    const length = c.end - c.start + daylightSavingCorrection(c.start, c.end);
     if (i.kind === "home") {
-      home += c.end - c.start;
+      home += length;
       continue;
     }
-    work += c.end - c.start;
-    if (i.source === "emergency") emergency += c.end - c.start;
-    if (i.source === "extra") extra += c.end - c.start;
+    work += length;
+    if (i.source === "emergency") emergency += length;
+    if (i.source === "extra") extra += length;
     for (let cursor = c.start; cursor < c.end; ) {
       const d = wall(cursor).slice(0, 10),
         dayStart = minute(d),
         mod = cursor - dayStart;
       const bound = mod < 360 ? 360 : mod < 1320 ? 1320 : 1440;
       const next = Math.min(c.end, dayStart + bound);
-      if (mod < 360 || mod >= 1320) night += next - cursor;
-      if (holiday(d)) festive += next - cursor;
+      const part = next - cursor + daylightSavingCorrection(cursor, next);
+      if (mod < 360 || mod >= 1320) night += part;
+      if (holiday(d)) festive += part;
       cursor = next;
     }
   }

@@ -49,9 +49,24 @@ export function setGoogleLoginHint(email?: string) {
   defaultLoginHint = email
 }
 
+let pendingToken: Promise<string> | undefined
+
 export async function requestGoogleToken(prompt: GoogleTokenPrompt = '', loginHint = defaultLoginHint): Promise<string> {
   if (prompt === 'select_account') access = undefined
   if (access && access.expiresAt > Date.now()) return access.token
+  // Parallel API calls (for example the 4-way calendar audit) share one
+  // authorization request instead of opening one Google window each.
+  if (pendingToken && prompt === '') return pendingToken
+  const request = obtainGoogleToken(prompt, loginHint)
+  pendingToken = request
+  try {
+    return await request
+  } finally {
+    if (pendingToken === request) pendingToken = undefined
+  }
+}
+
+async function obtainGoogleToken(prompt: GoogleTokenPrompt, loginHint?: string): Promise<string> {
   await prepareGoogleIdentityServices()
   return new Promise<string>((resolve, reject) => {
     const client = window.google!.accounts.oauth2.initTokenClient({

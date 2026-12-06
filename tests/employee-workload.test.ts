@@ -90,13 +90,14 @@ describe('employee calendar-hour ranking', () => {
     expect(rankEmployeeWorkload(months, '2026-08').map(row => row.totalHours)).toEqual([16, 16])
   })
 
-  it('counts local planned hours across daylight-saving time and the year boundary', () => {
+  it('counts real elapsed hours across daylight-saving time and the year boundary', () => {
     const months = [
       record('2026-03', { D12: [work('2026-03-28', 24)] }),
       record('2026-12', { D12: [work('2026-12-31', 16)] }),
       record('2027-01', { D12: [work('2027-01-01', 8)] }),
     ]
-    expect(rankEmployeeWorkload(months, '2026-03')[0]).toMatchObject({ monthHours: 24, totalHours: 48 })
+    // 28.03 08:00 → 29.03 08:00 spans the spring change: 23 real hours.
+    expect(rankEmployeeWorkload(months, '2026-03')[0]).toMatchObject({ monthHours: 23, totalHours: 47 })
     expect(rankEmployeeWorkload(months, '2027-01')[0].monthHours).toBe(8)
   })
 

@@ -1,4 +1,8 @@
-import { workIntervals, type WorkInterval } from "./intervals";
+import {
+  daylightSavingCorrection,
+  workIntervals,
+  type WorkInterval,
+} from "./intervals";
 import { allMarksForDelta, candidateForMonth } from "./roster";
 import type { MonthRecord } from "./types";
 import { evaluateRules, LIMITS } from "./analysis-rules";
@@ -66,6 +70,18 @@ function wallMinutes(value: string) {
   );
 }
 
+// Elapsed minutes between wall times, including a daylight-saving change.
+function realMinutes(start: number, end: number) {
+  return end > start ? end - start + daylightSavingCorrection(start, end) : 0;
+}
+
+// Transitions happen at 03:00/04:00 local time, i.e. inside the night window.
+function realNightMinutes(start: number, end: number) {
+  return end > start
+    ? nightMinutes(start, end) + daylightSavingCorrection(start, end)
+    : 0;
+}
+
 function roundHours(minutes: number) {
   return Math.round(minutes / 6) / 10;
 }
@@ -107,7 +123,7 @@ function publicHolidayMinutes(start: number, end: number) {
       cursor - (((cursor % MINUTES_IN_DAY) + MINUTES_IN_DAY) % MINUTES_IN_DAY);
     const next = Math.min(end, dayStart + MINUTES_IN_DAY);
     const date = new Date(dayStart * 60000).toISOString().slice(0, 10);
-    if (isEstonianPublicHoliday(date)) result += next - cursor;
+    if (isEstonianPublicHoliday(date)) result += realMinutes(cursor, next);
     cursor = next;
   }
   return result;
@@ -139,9 +155,7 @@ function hoursWithinMonth(values: Interval[], month: string) {
   const end = wallMinutes(`${monthOffset(month, 1)}-01T00:00:00`);
   return roundHours(
     values.reduce(
-      (sum, item) =>
-        sum +
-        Math.max(0, Math.min(item.end, end) - Math.max(item.start, start)),
+      (sum, item) => sum + realMinutes(Math.max(item.start, start), Math.min(item.end, end)),
       0,
     ),
   );
@@ -186,7 +200,7 @@ function restGaps(
     .map((value, index) => ({
       start: value.end,
       end: values[index + 1].start,
-      hours: (values[index + 1].start - value.end) / 60,
+      hours: realMinutes(value.end, values[index + 1].start) / 60,
     }))
     .filter((gap) => gap.end > start && gap.start < end);
 }
@@ -218,7 +232,7 @@ function compensationCheck(
       unknown++;
       continue;
     }
-    const actual = (next.start - shift.end) / 60;
+    const actual = realMinutes(shift.end, next.start) / 60;
     // PäästeTS § 20 (8) excludes the general ATS § 41 (1) daily-rest limit
     // for rescue officials. ATS § 41 (4) still grants immediate compensatory
     // rest equal to the part of a duty period that exceeded 13 hours.
@@ -257,16 +271,29 @@ export function analyzeMonth(
   const selectedNightMinutes = onsiteDrafts.reduce(
     (sum, draft) =>
       sum +
-      nightMinutes(
+      realNightMinutes(
         wallMinutes(draft.start.dateTime),
         wallMinutes(draft.end.dateTime),
       ),
     0,
   );
-  const workHours = onsiteDrafts.reduce((sum, draft) => sum + draft.hours, 0);
+  const draftHours = (draft: WorkInterval) =>
+    draft.hours +
+    daylightSavingCorrection(
+      wallMinutes(draft.start.dateTime),
+      wallMinutes(draft.end.dateTime),
+    ) /
+      60;
+  const workHours = onsiteDrafts.reduce(
+    (sum, draft) => sum + draftHours(draft),
+    0,
+  );
   const nightHours = roundHours(selectedNightMinutes);
   const dayHours = roundHours(workHours * 60 - selectedNightMinutes);
-  const homeDutyHours = homeDrafts.reduce((sum, draft) => sum + draft.hours, 0);
+  const homeDutyHours = homeDrafts.reduce(
+    (sum, draft) => sum + draftHours(draft),
+    0,
+  );
   const tentativeHours = marks
     .filter(
       (mark): mark is Extract<typeof mark, { kind: "tentative" }> =>
@@ -362,7 +389,7 @@ export function analyzeMonth(
       onsiteIntervals.reduce(
         (sum, item) =>
           sum +
-          nightMinutes(
+          realNightMinutes(
             Math.max(item.start, wallMinutes(`${month}-01T00:00:00`)),
             Math.min(
               item.end,
@@ -375,7 +402,7 @@ export function analyzeMonth(
     calendarHomeDutyHours: roundHours(
       homeIntervals.reduce((sum, item) => {
         const clipped = withinMonth(item);
-        return sum + Math.max(0, clipped.end - clipped.start);
+        return sum + realMinutes(clipped.start, clipped.end);
       }, 0),
     ),
     publicHolidayHours: roundHours(

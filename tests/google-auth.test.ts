@@ -67,6 +67,18 @@ describe('Google OAuth account UX', () => {
     ])
   })
 
+  it('shares one authorization window between parallel API calls', async () => {
+    const prompts: Prompt[] = []
+    const configPrompts: Prompt[] = []
+    installGoogleMock(prompts, configPrompts)
+    const tokens = await Promise.all([requestGoogleToken(''), requestGoogleToken(''), requestGoogleToken(''), requestGoogleToken('')])
+    expect(new Set(tokens).size).toBe(1)
+    expect(prompts).toEqual([''])
+    clearGoogleAccessToken()
+    await requestGoogleToken('')
+    expect(prompts).toEqual(['', ''])
+  })
+
   it('uses select_account only for an explicit account switch', async () => {
     const prompts: Prompt[] = []
     const configPrompts: Prompt[] = []

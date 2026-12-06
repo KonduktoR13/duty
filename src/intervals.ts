@@ -91,5 +91,43 @@ export function nextWork(marks: DayMark[], now = new Date()) {
 }
 
 export function intervalTime(item: WorkInterval) {
+  // The last-day "16" of a month without the next roster is only the start of a
+  // shift: its end is not known yet, so do not present midnight as the end.
+  if (item.incomplete) return `с ${item.start.dateTime.slice(11, 16)} · окончание в графике следующего месяца`
   return `${item.start.dateTime.slice(11, 16)}–${item.end.dateTime.slice(11, 16)}${item.date !== item.end.dateTime.slice(0, 10) ? ' следующего дня' : ''}`
+}
+
+// Wall-clock minutes (Date.UTC of the Tallinn local time / 60000) are used for
+// shift boundaries. On daylight-saving transitions the real elapsed time
+// differs from the wall-clock difference; these helpers measure it.
+const offsetFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: WORK_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+const offsetCache = new Map<number, number>()
+function tallinnOffsetAt(utcMinutes: number) {
+  const hour = Math.floor(utcMinutes / 60)
+  const cached = offsetCache.get(hour)
+  if (cached !== undefined) return cached
+  const parts = offsetFormat.formatToParts(new Date(hour * 3600000))
+  const part = (key: string) => Number(parts.find((p) => p.type === key)!.value)
+  const local = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute')) / 60000
+  const offset = local - hour * 60
+  offsetCache.set(hour, offset)
+  return offset
+}
+export function tallinnWallToUtcMinutes(wallMinutes: number) {
+  let utc = wallMinutes - tallinnOffsetAt(wallMinutes - 120)
+  utc = wallMinutes - tallinnOffsetAt(utc)
+  return utc
+}
+/** Real minutes minus wall-clock minutes between two Tallinn wall times (−60, 0 or +60). */
+export function daylightSavingCorrection(startWall: number, endWall: number) {
+  if (endWall <= startWall) return 0
+  return tallinnWallToUtcMinutes(endWall) - tallinnWallToUtcMinutes(startWall) - (endWall - startWall)
 }

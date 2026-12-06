@@ -1,8 +1,19 @@
 export const esc = (value: string) =>
   value.replace(
-    /[&<>"]/g,
-    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]!,
+    /[&<>"']/g,
+    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!,
   )
+// Russian plural form: plural(2, ['событие', 'события', 'событий']) → 'события'.
+export function plural(count: number, forms: readonly [string, string, string]) {
+  const n = Math.abs(count) % 100
+  const last = n % 10
+  if (n > 10 && n < 20) return forms[2]
+  if (last === 1) return forms[0]
+  if (last > 1 && last < 5) return forms[1]
+  return forms[2]
+}
+export const countLabel = (count: number, forms: readonly [string, string, string]) =>
+  `${count} ${plural(count, forms)}`
 const paths: Record<string, string> = {
   calendar:
     '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-13 4h2m4 0h2"/>',
@@ -41,7 +52,10 @@ export function openDialog(html: string, layout?: 'settings' | 'picker') {
   }
   if (!dialog.open) dialog.showModal()
   requestAnimationFrame(() => {
-    const focus = dialog!.querySelector<HTMLElement>('[autofocus],button,input,select')
+    // [autofocus] wins over document order (for example Cancel in a destructive dialog).
+    const focus =
+      dialog!.querySelector<HTMLElement>('[autofocus]') ||
+      dialog!.querySelector<HTMLElement>('button,input,select')
     if (focus) focus.focus()
     else {
       dialog!.tabIndex = -1

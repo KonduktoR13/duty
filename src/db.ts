@@ -183,8 +183,11 @@ export const storage = {
       };
       return () => undefined;
     }),
+  // Cancellations of a removed month stay as they are: a missing roster is not
+  // proof that a shift disappeared (see reconcileCancellations), so a later
+  // re-import of the same PDF applies them again.
   remove: (id: string) =>
-    transaction(["months", "pdfs", "revisions", "events"], "readwrite", (t) => {
+    transaction(["months", "pdfs", "revisions"], "readwrite", (t) => {
       for (const name of ["months", "pdfs", "revisions"])
         t.objectStore(name).delete(id);
       return () => undefined;

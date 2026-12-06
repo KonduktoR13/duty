@@ -163,7 +163,7 @@ test("manual koduvalve follows a 22-hour shift, supports arbitrary time, editing
   await expect(homeDay).not.toHaveClass(/day-empty/);
   await expect(homeDay).toContainText('V2.5');
   await expect(homeDay).toHaveAttribute('aria-label', /06:00–08:30/);
-  await expect(page.locator('.sync-card small')).toContainText('подтверждённых событий');
+  await expect(page.locator('.sync-card small, .sync-compact')).toContainText(/3 (подтверждённых )?события/);
   await page.locator('.personal-day-content [data-edit-event]').click();
   await expect(page.locator('#dialog h2')).toHaveText("Изменить запись");
   await page.locator('[name="endTime"]').fill("09:15");
@@ -229,6 +229,7 @@ test("stored P-et becomes vacation on startup and stays recognized after reload"
 });
 
 test("manual home duty without PDF colors the day and offers ordinary Google sync", async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-20T12:00:00+02:00'))
   await page.goto('/');
   await page.locator('#add-personal').click();
   await page.locator('[data-event-kind="home"]').click();
@@ -242,7 +243,7 @@ test("manual home duty without PDF colors the day and offers ordinary Google syn
   const day = page.locator('[data-day="2026-11-19"]');
   await expect(day).toHaveClass(/home-duty/);
   await expect(page.locator('#sync-month')).toBeEnabled();
-  await expect(page.locator('.sync-card small')).toContainText('1 подтверждённых событий');
+  await expect(page.locator('.sync-card small, .sync-compact')).toContainText(/1 (подтверждённое )?событие/);
   await page.reload();
   await expect(day).toHaveClass(/home-duty/);
   for (const theme of ['light', 'dark'] as const) {

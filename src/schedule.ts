@@ -17,7 +17,7 @@ export function normalizeCrossMonth(raw: Shift[]): Shift[] {
     return [isLast && shift.hours === 16 && /^16$/i.test(shift.code) && following && /^8$/i.test(following.code) ? { ...shift, hours: 24, code: '24' } : shift]
   })
 }
-export function timeLabel(shift: Shift) {
+export function timeLabel(shift: Shift, omitStartDay = false) {
   // Shifts are expressed in local wall-clock time (08:00 to 08:00), not in a
   // fixed number of milliseconds. Calendar arithmetic keeps the label correct
   // on daylight-saving transitions.
@@ -26,6 +26,6 @@ export function timeLabel(shift: Shift) {
   end.setDate(end.getDate() + Math.floor((8 + shift.hours) / 24))
   const endHour = (8 + shift.hours) % 24
   const day = (v: Date) => `${v.getDate()} ${MONTHS[v.getMonth()]}`
-  return d.getDate() === end.getDate() ? `08:00–${String(endHour).padStart(2, '0')}:00` : `с 08:00 ${day(d)} до ${String(endHour).padStart(2, '0')}:00 ${day(end)}`
+  return d.getDate() === end.getDate() ? `08:00–${String(endHour).padStart(2, '0')}:00` : `с 08:00${omitStartDay ? '' : ' ' + day(d)} до ${String(endHour).padStart(2, '0')}:00 ${day(end)}`
 }
 export const humanMonth = (id: string) => new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' }).format(new Date(`${id}-01T12:00:00`))

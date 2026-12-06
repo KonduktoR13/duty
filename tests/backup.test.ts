@@ -1,4 +1,4 @@
-import { it, expect } from "vitest";
+import { describe, it, expect } from "vitest";
 import { readBackup } from "../src/backup";
 const base = {
   format: "my-shifts-backup",
@@ -113,3 +113,19 @@ it("restores supplementary leave and manual koduvalve without dropping their typ
   expect(result.months[0].leaveCodes?.["2026-12-31"]).toBe("P-et");
   expect(result.events?.[0]).toMatchObject(e);
 });
+
+describe('backup settings schema', () => {
+  it('accepts every settings key the app stores', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const dir = join(__dirname, '..', 'src')
+    const source = readdirSync(dir).filter((name) => name.endsWith('.ts')).map((name) => readFileSync(join(dir, name), 'utf8')).join('\n')
+    const keys = new Set<string>()
+    for (const pattern of [/storage\.set\(\s*"(\w+)"/g, /storage\.set\(\s*'(\w+)'/g, /objectStore\("settings"\)\.put\([^,]+,\s*"(\w+)"\)/g, /\bs\.put\([^,]+,\s*"(\w+)"\)/g])
+      for (const match of source.matchAll(pattern)) keys.add(match[1])
+    expect(keys.size).toBeGreaterThan(5)
+    const backup = readFileSync(join(dir, 'backup.ts'), 'utf8')
+    const missing = [...keys].filter((key) => !backup.includes(`z.literal("${key}")`))
+    expect(missing).toEqual([])
+  })
+})

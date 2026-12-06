@@ -97,6 +97,7 @@ test('PDF replacement keeps identical cancellations, retires missing ones and wa
 })
 
 test('manual home cancellation removes its colors and hours, restores, and survives backup roundtrip', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-20T12:00:00+02:00'))
   await page.goto('/')
   await page.locator('#add-personal').click()
   await page.locator('[data-event-kind="home"]').click()
@@ -111,7 +112,7 @@ test('manual home cancellation removes its colors and hours, restores, and survi
   await page.locator('#confirm-cancellation').click()
   await expect(page.locator('#dialog')).not.toBeVisible()
   await expect(day).toHaveClass(/day-empty/)
-  await expect(page.locator('.sync-card small')).toContainText('0 подтверждённых событий')
+  await expect(page.locator('.sync-card small, .sync-compact')).toContainText('нет событий для отправки')
   await page.locator('[data-section="documents"]').click()
   const downloadPromise = page.waitForEvent('download')
   await page.locator('#export-backup').click()
@@ -131,7 +132,7 @@ test('manual home cancellation removes its colors and hours, restores, and survi
   await expect(page.locator('#dialog')).not.toBeVisible()
   await page.locator('#grid-mode').click()
   await expect(day).toHaveClass(/home-duty/)
-  await expect(page.locator('.sync-card small')).toContainText('1 подтверждённых событий')
+  await expect(page.locator('.sync-card small, .sync-compact')).toContainText(/1 (подтверждённое )?событие/)
 })
 
 test('restoration requires resolving a replacement manual shift rather than double counting', async ({ page }) => {
